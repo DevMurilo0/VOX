@@ -35,16 +35,17 @@ jobs:
       - name: Testar DSP
         run: |
           mkdir -p /tmp/vox-test
-          javac -d /tmp/vox-test app/src/main/java/br/com/vox/audio/Dsp.java tests/DspTest.java
+          javac -d /tmp/vox-test app/src/main/java/br/com/vox/audio/Dsp.java app/src/main/java/br/com/vox/audio/FeedbackGuard.java tests/DspTest.java tests/FeedbackGuardTest.java
           java -cp /tmp/vox-test br.com.vox.audio.DspTest
+          java -cp /tmp/vox-test br.com.vox.audio.FeedbackGuardTest
       - run: gradle --no-daemon :app:assembleDebug
       - name: Verificar APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/VOX-0.1.0.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/VOX-0.1.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/VOX-0.2.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/VOX-0.2.0.apk
           cd dist
-          sha256sum VOX-0.1.0.apk > SHA256SUMS.txt
+          sha256sum VOX-0.2.0.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: VOX-APK
@@ -53,8 +54,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.1.0 >/dev/null 2>&1; then
-            gh release upload v0.1.0 dist/VOX-0.1.0.apk dist/SHA256SUMS.txt --clobber
+          if gh release view v0.2.0 >/dev/null 2>&1; then
+            gh release upload v0.2.0 dist/VOX-0.2.0.apk dist/SHA256SUMS.txt --clobber
           else
-            gh release create v0.1.0 dist/VOX-0.1.0.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "VOX Android 0.1.0" --notes "Protótipo Android 8+. APK debug para teste; funcionamento físico ainda não validado." --prerelease
+            gh release create v0.2.0 dist/VOX-0.2.0.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "VOX Android 0.2.0" --notes "Protótipo Android 8+. APK debug para teste; funcionamento físico ainda não validado." --prerelease
           fi

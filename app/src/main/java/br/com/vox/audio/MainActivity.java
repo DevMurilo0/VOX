@@ -3,6 +3,9 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.media.*;
+import android.media.audiofx.AcousticEchoCanceler;
+import android.media.audiofx.NoiseSuppressor;
+import android.media.audiofx.AutomaticGainControl;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -14,13 +17,16 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
  private AudioManager manager;
  private Spinner input,output,effect;
- private TextView status,route,level,delayLabel,gainLabel;
+ private TextView status,route,level,delayLabel,gainLabel,protectionLabel,gateLabel;
+ private CheckBox antiBox,gateBox,aecBox,nsBox;
+ private volatile boolean anti=true,gateEnabled=true,aecEnabled=true,nsEnabled=true;
+ private volatile int gateDb=-42;
  private ProgressBar meter;
  private Button test,live,stop;
  private final ArrayList<AudioDeviceInfo> inputs=new ArrayList<>(),outputs=new ArrayList<>();
  private final Handler main=new Handler(Looper.getMainLooper());
  private volatile boolean running;
- private volatile int fx,delayMs,gainPercent=15;
+ private volatile int fx,delayMs,gainPercent=10;
  private Thread worker;
  private AudioRecord record;
  private AudioTrack track;
@@ -47,9 +53,19 @@ public final class MainActivity extends Activity {
  label(root,"EFEITO DE VOZ",13);effect=spinner(root);
  effect.setAdapter(adapter(new String[]{"Natural","Rádio","Entidade (modulação)","Espectral (eco)"}));
  effect.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int n,long id){fx=n;}});
- gainLabel=label(root,"Volume da transmissão: 15%",14);SeekBar gain=new SeekBar(this);gain.setMax(100);gain.setProgress(15);root.addView(gain);gain.setOnSeekBarChangeListener(listener(n->{gainPercent=n;gainLabel.setText("Volume da transmissão: "+n+"%");}));
+ gainLabel=label(root,"Volume da transmissão: 10%",14);SeekBar gain=new SeekBar(this);gain.setMax(100);gain.setProgress(10);root.addView(gain);gain.setOnSeekBarChangeListener(listener(n->{gainPercent=n;gainLabel.setText("Volume da transmissão: "+n+"%");}));
  delayLabel=label(root,"Atraso intencional: 0 ms",14);SeekBar delay=new SeekBar(this);delay.setMax(100);root.addView(delay);delay.setOnSeekBarChangeListener(listener(n->{delayMs=n*50;delayLabel.setText("Atraso intencional: "+delayMs+" ms");}));
  label(root,"0 ms = sem atraso adicionado. Bluetooth e processamento ainda têm latência.",12);
+ label(root,"PROTEÇÃO DE ÁUDIO",16);
+ antiBox=check(root,"Antimicrofonia automática (filtros + redução + parada)",true,v->anti=v);
+ gateBox=check(root,"Noise Gate (reduzir som entre falas)",true,v->gateEnabled=v);
+ gateLabel=label(root,"Limiar do Noise Gate: -42 dBFS",14);
+ SeekBar gateControl=new SeekBar(this);gateControl.setMax(40);gateControl.setProgress(18);root.addView(gateControl);
+ gateControl.setOnSeekBarChangeListener(listener(n->{gateDb=n-60;gateLabel.setText("Limiar do Noise Gate: "+gateDb+" dBFS");}));
+ aecBox=check(root,"Cancelamento de eco Android (experimental)",true,v->aecEnabled=v);
+ nsBox=check(root,"Supressão de ruído Android",true,v->nsEnabled=v);
+ protectionLabel=label(root,"Proteção: pronta. AEC depende do dispositivo e da rota.",13);
+ label(root,"Comece com a caixa no volume mínimo, use o microfone perto da boca. Se o gate cortar a fala, diminua o limiar. AEC e redução de ruído são aplicados ao iniciar.",12);
  live=button(root,"Iniciar transmissão ao vivo",v->requestStart(true));
  stop=button(root,"PARAR / EMERGÊNCIA",v->stopAudio("Interrompido."));stop.setTextColor(0xffffb4b4);stop.setEnabled(false);
  label(root,"Teste primeiro sem reprodução. Fale próximo ao microfone e confira a rota real. Ao transmitir, mantenha a caixa distante e comece com volume baixo. Se houver microfonia, pare imediatamente.",13);
@@ -58,6 +74,8 @@ public final class MainActivity extends Activity {
  private int dp(int n){return (int)(getResources().getDisplayMetrics().density*n+.5f);}
  private TextView label(LinearLayout p,String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xffe0dfe4);t.setPadding(0,dp(9),0,dp(5));p.addView(t);return t;}
  private Button button(LinearLayout p,String s,View.OnClickListener c){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setOnClickListener(c);p.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;}
+ interface BoolChange{void change(boolean b);}
+ private CheckBox check(LinearLayout p,String s,boolean checked,BoolChange c){CheckBox b=new CheckBox(this);b.setText(s);b.setChecked(checked);b.setOnCheckedChangeListener((v,x)->c.change(x));p.addView(b);return b;}
  private Spinner spinner(LinearLayout p){Spinner s=new Spinner(this);p.addView(s,new LinearLayout.LayoutParams(-1,dp(48)));return s;}
  private ArrayAdapter<String> adapter(String[] a){ArrayAdapter<String> x=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,a);x.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);return x;}
  interface IntChange{void change(int n);}
@@ -78,10 +96,12 @@ public final class MainActivity extends Activity {
  private void deviceChange(){if(running)stopAudio("Dispositivos alterados. Transmissão interrompida por segurança.");refresh();}
  private void requestStart(boolean play){if(running||worker!=null)return;if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){resumeLive=play;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},5);return;}startAudio(play);}
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==5&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)startAudio(resumeLive);else status.setText("Permissão do microfone não concedida.");}
- private void controls(boolean active){input.setEnabled(!active);output.setEnabled(!active);test.setEnabled(!active);live.setEnabled(!active);stop.setEnabled(active);}
+ private void controls(boolean active){input.setEnabled(!active);output.setEnabled(!active);test.setEnabled(!active);live.setEnabled(!active);stop.setEnabled(active);aecBox.setEnabled(!active);nsBox.setEnabled(!active);}
  private void startAudio(boolean play){if(worker!=null)return;AudioDeviceInfo in=selected(input,inputs),out=selected(output,outputs);if(play&&out==null){status.setText("Selecione explicitamente a caixa de som ou fone de saída.");return;}running=true;controls(true);status.setText(play?"Abrindo transmissão…":"Abrindo teste silencioso…");worker=new Thread(()->audioLoop(play,in,out),"vox-audio");worker.start();}
  private void audioLoop(boolean play,AudioDeviceInfo in,AudioDeviceInfo out){
  AudioRecord r=null;AudioTrack t=null;String failure=null;
+ AcousticEchoCanceler aec=null;NoiseSuppressor ns=null;AutomaticGainControl agc=null;
+ String aecState="desligado",nsState="desligado",agcState="não alterado";
  try{
  android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
  int rate=48000,block=480;int rb=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT),tb=AudioTrack.getMinBufferSize(rate,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT);
@@ -89,8 +109,15 @@ public final class MainActivity extends Activity {
  r=new AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.MIC).setAudioFormat(new AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_IN_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()).setBufferSizeInBytes(Math.max(rb*2,block*4)).build();
  if(r.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("Falha ao inicializar microfone");
  if(in!=null&&!r.setPreferredDevice(in))throw new IllegalStateException("Android recusou o microfone selecionado");
+ if(play){
+  if(aecEnabled){aecState="indisponível";try{if(AcousticEchoCanceler.isAvailable()){aec=AcousticEchoCanceler.create(r.getAudioSessionId());if(aec!=null){aec.setEnabled(true);aecState=aec.getEnabled()?"ativo (eficácia não confirmada)":"não ativado";}}}catch(Exception ignored){aecState="falha de ativação";}}
+  if(nsEnabled){nsState="indisponível";try{if(NoiseSuppressor.isAvailable()){ns=NoiseSuppressor.create(r.getAudioSessionId());if(ns!=null){ns.setEnabled(true);nsState=ns.getEnabled()?"ativo":"não ativado";}}}catch(Exception ignored){nsState="falha de ativação";}}
+  try{if(AutomaticGainControl.isAvailable()){agc=AutomaticGainControl.create(r.getAudioSessionId());if(agc!=null){agc.setEnabled(false);agcState=agc.getEnabled()?"ativo":"desativado";}}}catch(Exception ignored){}
+ }
+ final String processing="AEC: "+aecState+" | Ruído: "+nsState+" | AGC: "+agcState;
+ main.post(()->{if(running)protectionLabel.setText(processing);});
  synchronized(lock){if(!running)return;record=r;r.startRecording();}
- short[] data=new short[block],silence=new short[block];Dsp dsp=new Dsp(rate);
+ short[] data=new short[block],silence=new short[block];Dsp dsp=new Dsp(rate);FeedbackGuard guard=new FeedbackGuard(rate);
  if(play){t=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()).setAudioFormat(new AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(Math.max(tb*2,block*4)).build();
  if(t.getState()!=AudioTrack.STATE_INITIALIZED||!t.setPreferredDevice(out))throw new IllegalStateException("Android recusou a saída selecionada");
  synchronized(lock){if(!running)return;track=t;t.setVolume(0);t.play();}}
@@ -104,10 +131,16 @@ public final class MainActivity extends Activity {
  if(!confirmed){confirmed=true;if(t!=null)t.setVolume(1);}
  double sum=0;for(int i=0;i<n;i++){double x=data[i]/32768.0;sum+=x*x;}double db=20*Math.log10(Math.max(1e-6,Math.sqrt(sum/n)));
  if(now-last>100){last=now;final String rt="Entrada real: "+describe(ai)+(play?"\nSaída real: "+describe(ao):"\nSaída: desativada");final int m=Math.max(0,Math.min(60,(int)(db+60)));main.post(()->{if(running){route.setText(rt);status.setText(play?"Transmitindo ao vivo":"Teste silencioso em andamento");level.setText(String.format(Locale.US,"Nível: %.1f dBFS",db));meter.setProgress(m);}});}
- if(t!=null){dsp.process(data,n,fx,delayMs,gainPercent);int written=0;while(running&&written<n){int k=t.write(data,written,n-written,AudioTrack.WRITE_BLOCKING);if(k<=0)throw new IllegalStateException("Erro de reprodução: "+k);written+=k;}}
+ if(t!=null){
+ guard.input(data,n,anti,gateEnabled,gateDb);
+ dsp.process(data,n,fx,delayMs,gainPercent);
+ guard.output(data,n,anti);
+ if(guard.tripped()){t.setVolume(0);t.pause();t.flush();throw new IllegalStateException("Proteção: provável microfonia ou saturação persistente. Reduza o volume e reinicie.");}
+ if(now==last){final String detail=processing+(anti?" | Proteção ativa":" | Proteção desativada")+(guard.frequency()>0&&anti?String.format(Locale.US," | Filtro: %.0f Hz | Ganho: %.0f%%",guard.frequency(),guard.attenuation()*100):"");main.post(()->{if(running)protectionLabel.setText(detail);});}
+ int written=0;while(running&&written<n){int k=t.write(data,written,n-written,AudioTrack.WRITE_BLOCKING);if(k<=0)throw new IllegalStateException("Erro de reprodução: "+k);written+=k;}}
  }
  }catch(Exception e){if(running)failure=e.getMessage()==null?e.toString():e.getMessage();}
- finally{running=false;synchronized(lock){record=null;track=null;if(t!=null){try{t.pause();t.flush();}catch(Exception ignored){}t.release();}if(r!=null){try{r.stop();}catch(Exception ignored){}r.release();}}final String error=failure;main.post(()->{worker=null;controls(false);meter.setProgress(0);if(error!=null)status.setText("Erro: "+error);else if(status.getText().toString().contains("andamento")||status.getText().toString().contains("Transmitindo"))status.setText("Interrompido.");});}
+ finally{running=false;if(aec!=null)try{aec.release();}catch(Exception ignored){}if(ns!=null)try{ns.release();}catch(Exception ignored){}if(agc!=null)try{agc.release();}catch(Exception ignored){}synchronized(lock){record=null;track=null;if(t!=null){try{t.pause();t.flush();}catch(Exception ignored){}t.release();}if(r!=null){try{r.stop();}catch(Exception ignored){}r.release();}}final String error=failure;main.post(()->{worker=null;controls(false);meter.setProgress(0);if(error!=null)status.setText("Erro: "+error);else if(status.getText().toString().contains("andamento")||status.getText().toString().contains("Transmitindo"))status.setText("Interrompido.");});}
  }
  private void stopAudio(String msg){running=false;status.setText(msg);meter.setProgress(0);synchronized(lock){if(track!=null){try{track.setVolume(0);track.pause();track.flush();}catch(Exception ignored){}}if(record!=null){try{record.stop();}catch(Exception ignored){}}}}
  @Override protected void onStop(){stopAudio("Interrompido ao sair da tela.");super.onStop();}

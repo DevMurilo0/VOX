@@ -1,0 +1,50 @@
+name: Compilar VOX APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: vox-apk-main
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Testar DSP
+        run: |
+          mkdir -p /tmp/vox-test
+          javac -d /tmp/vox-test app/src/main/java/br/com/vox/audio/Dsp.java tests/DspTest.java
+          java -cp /tmp/vox-test br.com.vox.audio.DspTest
+      - run: gradle --no-daemon :app:assembleDebug
+      - name: Verificar APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/VOX-0.1.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/VOX-0.1.0.apk
+          cd dist
+          sha256sum VOX-0.1.0.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VOX-APK
+          path: dist/
+      - name: Publicar APK de teste
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.1.0 >/dev/null 2>&1; then
+            gh release upload v0.1.0 dist/VOX-0.1.0.apk dist/SHA256SUMS.txt --clobber
+          else
+            gh release create v0.1.0 dist/VOX-0.1.0.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "VOX Android 0.1.0" --notes "Protótipo Android 8+. APK debug para teste; funcionamento físico ainda não validado." --prerelease
+          fi

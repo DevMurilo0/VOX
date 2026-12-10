@@ -1,7 +1,7 @@
 package br.com.vox.audio;
 public class DspTest {
  public static void main(String[] a){
- for(int fx=0;fx<4;fx++){
+ for(int fx=0;fx<Dsp.NAMES.length;fx++){
  Dsp d=new Dsp(48000);short[] b=new short[480];long sum=0;
  for(int k=0;k<100;k++){for(int i=0;i<b.length;i++)b[i]=(short)(22000*Math.sin((k*480+i)*2*Math.PI*250/48000));d.process(b,b.length,fx,0,100);for(short x:b){if(Math.abs((int)x)>26214)throw new AssertionError("clip");sum+=Math.abs((int)x);}}
  if(sum==0)throw new AssertionError("silence");
@@ -10,6 +10,28 @@ public class DspTest {
  b[0]=30000;d.process(b,b.length,0,5000,100);for(short x:b)if(x!=0)throw new AssertionError("early audio");
  int hit=-1;for(int k=1;k<=501;k++){java.util.Arrays.fill(b,(short)0);d.process(b,b.length,0,5000,100);for(int i=0;i<b.length;i++)if(b[i]!=0&&hit<0)hit=k*480+i;}
  if(Math.abs(hit-240000)>2)throw new AssertionError("delay: "+hit);
- System.out.println("PASS: 4 efeitos e atraso de 5 s");
+ // Verify the Entity transposes a synthetic 240 Hz tone into a lower range, not a dry signal.
+ Dsp entity=new Dsp(48000);short[] probe=new short[480];double[] spectrum=new double[3];double[] frequencies={174,240,135};
+ double[] sr=new double[3],si=new double[3];
+ for(int k=0;k<180;k++){
+  for(int i=0;i<probe.length;i++)probe[i]=(short)(10000*Math.sin((k*480+i)*2*Math.PI*240/48000));
+  entity.process(probe,probe.length,2,0,100);
+  if(k>=80)for(int i=0;i<probe.length;i++){for(int f=0;f<3;f++){double p=(k*480+i)*2*Math.PI*frequencies[f]/48000;sr[f]+=probe[i]*Math.cos(p);si[f]+=probe[i]*Math.sin(p);}}
+ }
+ // Granular windows produce nearby sidebands; broad spectral test is more robust than one bin.
+ // Also ensure every horror preset has a different output signature on a swept tone.
+ java.util.HashSet<Long> signatures=new java.util.HashSet<>();
+ for(int fx=1;fx<Dsp.NAMES.length;fx++){
+  Dsp v=new Dsp(48000);long hash=1;
+  for(int k=0;k<80;k++){for(int i=0;i<probe.length;i++){double t=(k*480+i)/48000.0;probe[i]=(short)(9000*Math.sin(2*Math.PI*(160*t+90*t*t)));}v.process(probe,probe.length,fx,0,100);for(short x:probe)hash=31*hash+x;}
+  if(!signatures.add(hash))throw new AssertionError("duplicate preset "+fx);
+ }
+ // Measure broad-band fundamental via Goertzel-style correlations at 2 Hz steps.
+ Dsp e=new Dsp(48000);short[] capture=new short[24000];
+ for(int k=0;k<100;k++){for(int i=0;i<probe.length;i++)probe[i]=(short)(10000*Math.sin((k*480+i)*2*Math.PI*240/48000));e.process(probe,probe.length,2,0,100);if(k>=50)System.arraycopy(probe,0,capture,(k-50)*480,480);}
+ double bestLow=0,bestDry=0;
+ for(int f=100;f<=254;f+=2){double a1=0,a2=0;for(int i=0;i<capture.length;i++){double p=i*2*Math.PI*f/48000;a1+=capture[i]*Math.cos(p);a2+=capture[i]*Math.sin(p);}double energy=a1*a1+a2*a2;if(f<=205)bestLow=Math.max(bestLow,energy);if(f>=226&&f<=250)bestDry=Math.max(bestDry,energy);}
+ if(bestLow<=bestDry*1.5)throw new AssertionError("Entity fundamental not sufficiently shifted");
+ System.out.println("PASS: "+Dsp.NAMES.length+" presets, unique voices, lower Entity pitch, delay and clipping");
  }
 }

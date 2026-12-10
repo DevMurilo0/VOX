@@ -26,7 +26,7 @@ public final class MainActivity extends Activity {
  private final ArrayList<AudioDeviceInfo> inputs=new ArrayList<>(),outputs=new ArrayList<>();
  private final Handler main=new Handler(Looper.getMainLooper());
  private volatile boolean running;
- private volatile int fx,delayMs,gainPercent=10;
+ private volatile int fx=2,delayMs,gainPercent=10;
  private Thread worker;
  private AudioRecord record;
  private AudioTrack track;
@@ -51,8 +51,10 @@ public final class MainActivity extends Activity {
  meter=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);meter.setMax(60);root.addView(meter,new LinearLayout.LayoutParams(-1,dp(22)));
  test=button(root,"Testar microfone (sem reproduzir)",v->requestStart(false));
  label(root,"EFEITO DE VOZ",13);effect=spinner(root);
- effect.setAdapter(adapter(new String[]{"Natural","Rádio","Entidade (modulação)","Espectral (eco)"}));
- effect.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int n,long id){fx=n;}});
+ effect.setAdapter(adapter(Dsp.NAMES));
+ final TextView voiceDescription=label(root,Dsp.DESCRIPTIONS[2],13);
+ effect.setSelection(2);
+ effect.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int n,long id){fx=n;voiceDescription.setText(Dsp.DESCRIPTIONS[n]);}});
  gainLabel=label(root,"Volume da transmissão: 10%",14);SeekBar gain=new SeekBar(this);gain.setMax(100);gain.setProgress(10);root.addView(gain);gain.setOnSeekBarChangeListener(listener(n->{gainPercent=n;gainLabel.setText("Volume da transmissão: "+n+"%");}));
  delayLabel=label(root,"Atraso intencional: 0 ms",14);SeekBar delay=new SeekBar(this);delay.setMax(100);root.addView(delay);delay.setOnSeekBarChangeListener(listener(n->{delayMs=n*50;delayLabel.setText("Atraso intencional: "+delayMs+" ms");}));
  label(root,"0 ms = sem atraso adicionado. Bluetooth e processamento ainda têm latência.",12);

@@ -41,8 +41,9 @@ final class Dsp {
  private int pos,vp,rp,active=-1;
  private double wetDelay,osc;
  private float prevX,hp,low,mid,filtered,smoothGain,transition=1,lastOutput;
- Dsp(int rate){
-  this.rate=rate;grain=Math.max(64,(int)(rate*.085));minDelay=Math.max(4,rate/200);
+ Dsp(int rate){this(rate,false);}
+ Dsp(int rate,boolean fast){
+  this.rate=rate;grain=Math.max(64,(int)(rate*(fast?.045:.085)));minDelay=Math.max(4,rate/(fast?500:200));
   voice=new float[grain+minDelay+8];history=new float[rate*5+2];room=new float[Math.max(4,rate/9+4)];
  }
  private static float read(float[] b,int write,double delay){
@@ -63,7 +64,7 @@ final class Dsp {
  void process(short[] samples,int n,int effect,int delayMs,int gain){
   effect=Math.max(0,Math.min(P.length-1,effect));Preset p=P[effect];
   if(active!=effect){if(active!=-1)transition=0;active=effect;}
-  float target=Math.max(0,Math.min(1,gain/100f));
+  float target=Math.max(0,Math.min(2,gain/100f));
   int targetDelay=Math.max(0,Math.min(history.length-2,(int)(rate*(delayMs/1000f))));
   float lpa=p==null?1:(float)(1-Math.exp(-2*Math.PI*p.lp/rate));
   for(int i=0;i<n;i++){
@@ -88,11 +89,14 @@ final class Dsp {
    if(++vp==voice.length)vp=0;if(++rp==room.length)rp=0;
    // fade in after a preset change, never blend the dry voice into horror presets
    transition=Math.min(1,transition+.002f);y*=transition;
-   history[pos]=y;wetDelay+=(targetDelay-wetDelay)*.002f;
+   history[pos]=y;if(targetDelay==0)wetDelay=0;else wetDelay+=(targetDelay-wetDelay)*.002f;
    if(Math.abs(targetDelay-wetDelay)<.01)wetDelay=targetDelay;
    y=read(history,pos,wetDelay);if(++pos==history.length)pos=0;
    smoothGain+=(target-smoothGain)*.005f;
-   y=Math.max(-.8f,Math.min(.8f,y*smoothGain));samples[i]=(short)(y*32767);
+   y*=smoothGain;
+   // Preserve headroom for the downstream feedback limiter; soft knee for boosted peaks.
+   float a=Math.abs(y);if(a>.55f)y=Math.copySign(.55f+.25f*(float)Math.tanh((a-.55f)/.25f),y);
+   y=Math.max(-.8f,Math.min(.8f,y));samples[i]=(short)(y*32767);
   }
  }
 }

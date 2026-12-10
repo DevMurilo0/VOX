@@ -1,4 +1,4 @@
-# VOX Android — v0.3.0 (protótipo)
+# VOX Android — v0.4.0 (protótipo)
 
 Android 8+. Offline, sem gravação em disco. Selecione o microfone externo, toque em Testar microfone (sem reproduzir), conceda permissão e observe a rota real e o nível de sinal. Compare falando próximo ao microfone do fone e longe do celular. Se a entrada não estiver exposta pelo Android, o aplicativo não pode criar uma entrada física.
 
@@ -17,3 +17,6 @@ Referências: https://www.shure.com/en-US/insights/how-to-control-feedback-in-a-
 ## Vozes 0.3
 Entidade é a voz padrão: três camadas transpostas (-5,5, -10 e -2,7 semitons), sem mistura direta do sinal original; saturação suave, equalização e reflexos discretos. Todos os efeitos macabros usam transposição, não só eco. Natural permanece apenas para diagnóstico. Algoritmo granular com três janelas Hann sobrepostas e memória limitada; pode introduzir textura granular e latência adicional variável de cerca de 5–90 ms, além dos buffers e Bluetooth. Sem IA, downloads ou amostras externas. A qualidade subjetiva precisa ser testada no aparelho. Proteção antimicrofonia da versão 0.2 preservada.
 Referências técnicas: https://cycfi.github.io/q/q/v1.6/reference/pitch_shifting.html e https://faustlibraries.grame.fr/libs/misceffects/ ; inspiração de design vocal: https://blogs.napier.ac.uk/sounddesign/2026/09/07/creature-sound-design/
+
+## Latência e ganho 0.4
+Rápido (padrão): blocos de 240 amostras (5 ms a 48 kHz), buffer de captura mínimo compatível, solicita AudioTrack low latency, reduz buffer de saída e aumenta se houver underruns. Janela granular 45 ms + 2 ms mínimos, contra 85 ms + 5 ms em Qualidade. A janela não é uma medição de latência total. O modo rápido pode alterar a textura da voz; Qualidade preserva a janela anterior. 0 ms remove imediatamente o atraso intencional, não o atraso físico. Ajuste de 1 ms e atalhos. Gain 0–200%, limitado e suavizado; acima de 100% aumenta risco de microfonia. A proteção anterior segue ativa por padrão. Diagnóstico exibe buffers e underruns, não a latência acústica total. Bluetooth pode ignorar o modo rápido e manter latência alta; cabo AUX ou USB é preferível. Referência: https://developer.android.com/reference/android/media/AudioTrack#PERFORMANCE_MODE_LOW_LATENCY .

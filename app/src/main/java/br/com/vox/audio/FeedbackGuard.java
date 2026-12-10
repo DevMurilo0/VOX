@@ -23,7 +23,7 @@ final class FeedbackGuard {
    if(anti){ring[pos]=x;pos=(pos+1)&(N-1);if(filled<N)filled++;if(++hop>=HOP){hop=0;if(filled==N)analyze();}}
   }
   if(!anti){stable=afterNotch=hot=0;previousBin=-100;toneHz=0;for(Notch f:notches)f.clear();filled=hop=pos=0;}
-  if(anti){if(peak>=32000&&power/n>.10)hot++;else hot=Math.max(0,hot-1);if(hot>=12)tripped=true;}
+  if(anti){if(peak>=32000&&power/n>.10)hot+=n;else hot=Math.max(0,hot-n);if(hot>=rate*12/100)tripped=true;}
   float rms=(float)Math.sqrt(power/Math.max(1,n));float threshold=(float)Math.pow(10,thresholdDb/20.0);
   if(!useGate||rms>=threshold)hold=rate/5;else hold=Math.max(0,hold-n);
   float gateTarget=(!useGate||hold>0)?1:0.025f;

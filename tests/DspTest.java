@@ -32,6 +32,18 @@ public class DspTest {
  double bestLow=0,bestDry=0;
  for(int f=100;f<=254;f+=2){double a1=0,a2=0;for(int i=0;i<capture.length;i++){double p=i*2*Math.PI*f/48000;a1+=capture[i]*Math.cos(p);a2+=capture[i]*Math.sin(p);}double energy=a1*a1+a2*a2;if(f<=205)bestLow=Math.max(bestLow,energy);if(f>=226&&f<=250)bestDry=Math.max(bestDry,energy);}
  if(bestLow<=bestDry*1.5)throw new AssertionError("Entity fundamental not sufficiently shifted");
- System.out.println("PASS: "+Dsp.NAMES.length+" presets, unique voices, lower Entity pitch, delay and clipping");
+ // Verify amplification beyond unity and instant intentional-delay bypass.
+ Dsp unity=new Dsp(48000,true),boost=new Dsp(48000,true);
+ short[] u=new short[480],v=new short[480];
+ for(int k=0;k<30;k++){java.util.Arrays.fill(u,(short)1000);java.util.Arrays.fill(v,(short)1000);unity.process(u,u.length,0,0,100);boost.process(v,v.length,0,0,200);}
+ if(v[479]<u[479]*1.9||v[479]>u[479]*2.1)throw new AssertionError("gain above 100%");
+ Dsp reset=new Dsp(48000,true);for(int k=0;k<50;k++){java.util.Arrays.fill(u,(short)0);reset.process(u,u.length,0,500,100);}
+ java.util.Arrays.fill(u,(short)0);u[0]=12000;reset.process(u,u.length,0,0,100);
+ if(u[0]<10000)throw new AssertionError("zero delay bypass");
+ for(int fx=1;fx<Dsp.NAMES.length;fx++){Dsp f=new Dsp(48000,true);long total=0;for(int k=0;k<80;k++){for(int i=0;i<v.length;i++)v[i]=(short)(10000*Math.sin((k*480+i)*2*Math.PI*240/48000));f.process(v,v.length,fx,0,200);for(short x:v){if(Math.abs((int)x)>26214)throw new AssertionError("fast clip");total+=Math.abs((int)x);}}if(total==0)throw new AssertionError("fast silence");}
+ // Compare first nonzero processed sample in fast/quality modes for an impulse train.
+ int[] first={-1,-1};for(int j=0;j<2;j++){Dsp f=new Dsp(48000,j==0);for(int k=0;k<20;k++){java.util.Arrays.fill(v,(short)12000);f.process(v,v.length,2,0,100);for(int i=0;i<v.length;i++)if(Math.abs(v[i])>50&&first[j]<0)first[j]=k*v.length+i;}}
+ if(first[0]<0||first[1]<0||first[0]>=first[1])throw new AssertionError("fast onset "+first[0]+" vs "+first[1]);
+ System.out.println("PASS: voices, gain 200%, immediate delay bypass, fast DSP onset "+first[0]+" vs "+first[1]+" samples; synthetic only");
  }
 }
